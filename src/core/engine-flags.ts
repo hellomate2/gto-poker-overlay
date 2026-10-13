@@ -164,9 +164,16 @@ export const DEFAULT_ENGINE_FLAGS: Readonly<EngineFlags> = Object.freeze({
   //     [-132.19, 326.23]. Both inconclusive. It bet in 1,683 hands and won 1,571
   //     of them on the spot.
   FOLD_EQUITY: false,
-  //   WAR_READS OFF (added 2026-10-13, round 2): under test, ~/Downloads/huskybench/PREREG-r2.md.
+  //   WAR_READS OFF (added 2026-10-13, round 2). Round-2 package test (PREREG-r2.md):
+  //     DEEP_PREFLOP + FOLD_EQUITY + WAR_READS + POSTFLOP_READS vs 4885ecc, 30 paired
+  //     games on fresh seat orders: +128.84 bb/100, 95% CI [-15.63, 273.30]; all-in EV
+  //     adjusted +93.55, [-4.89, 191.99]. Both inconclusive. Oski went broke in 6 of 30
+  //     games (baseline 18). 6-max field harness, seed 9002, 3000 deals, 4 workers:
+  //     A - B -1.31 +/- 43.71 bb/100, no regression
+  //     (sim/results/2026-10-13/field6-s9002-r2-package.txt).
   WAR_READS: false,
-  //   POSTFLOP_READS OFF (added 2026-10-13, round 2): needs reads; under test, PREREG-r2.md.
+  //   POSTFLOP_READS OFF (added 2026-10-13, round 2): needs reads; measured only as
+  //     part of the round-2 package (see WAR_READS).
   POSTFLOP_READS: false,
 });
 export const ENGINE_FLAGS: EngineFlags = { ...DEFAULT_ENGINE_FLAGS };
