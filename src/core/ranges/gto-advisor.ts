@@ -10,7 +10,7 @@ import { isHeadsUpTable, liveVillainIndexes } from './range-tracker';
 import { JAM_EQUITY, JAM_RANGE_FRACTION, TOP_EQUITY, TOP_FRACTIONS } from './jam-equity';
 import { PREFLOP_STRENGTH } from './preflop-strength';
 import { ENGINE_FLAGS } from '../engine-flags';
-import { aggressorRangeShare } from '../exploit/preflop-reads';
+import { aggressorRangeShare, warRangeShare } from '../exploit/preflop-reads';
 
 // Effective-stack threshold (in big blinds) at or below which the short-stack
 // push/fold Nash recommendation is surfaced. Pure jam/fold is only correct very
@@ -373,6 +373,25 @@ export function preflopRaiseLevel(state: GameState, name?: string): { level: num
   return { level, byName };
 }
 
+/**
+ * Range width for `name` in the current preflop action. Under WAR_READS it
+ * follows the player's own raise history this hand (exploit/preflop-reads.ts
+ * warRangeShare; a player who has not raised is treated as raising now);
+ * otherwise the DEEP_PREFLOP level model at `level`.
+ */
+export function playerRangeShare(state: GameState, name: string | null | undefined, jam: boolean, level: number): number {
+  if (!ENGINE_FLAGS.WAR_READS) return aggressorRangeShare(name, level, jam);
+  let lvl = 0, first = 0, k = 0;
+  for (const a of state.actionHistory.preflop || []) {
+    if (a.type === 'raise' || a.type === 'allin' || a.type === 'bet') {
+      lvl++;
+      if (name && a.playerName === name) { k++; if (!first) first = lvl; }
+    }
+  }
+  if (k === 0) { first = lvl + 1; k = 1; }
+  return warRangeShare(name, first, k, jam);
+}
+
 /** Exported for the engine's deep preflop path (equity of a hand class vs the top share of combos). */
 export function equityVsTopShare(c1: number, c2: number, share: number): number {
   return equityVsTop(handGroupIndex(c1, c2), share);
@@ -397,7 +416,7 @@ function deepJamCallDecision(
   const heroIdx = handGroupIndex(c1, c2);
   const jammer = state.players[jammerIdx];
   const lvl = preflopRaiseLevel(state).level;
-  const sJam = aggressorRangeShare(jammer.name, Math.max(1, lvl), true);
+  const sJam = playerRangeShare(state, jammer.name, true, Math.max(1, lvl));
 
   const heroBet = hero.currentBet || 0;
   const cap = Math.min(totalChips(hero), cb);
@@ -407,10 +426,10 @@ function deepJamCallDecision(
   if (toCall <= 0 || win <= 0) return { inCall: true, basis: 'odds, nothing to call' };
 
   let eqIn = equityVsTop(heroIdx, sJam);
-  for (const i of callers) eqIn *= equityVsTop(heroIdx, aggressorRangeShare(state.players[i].name, Math.max(1, lvl), true));
+  for (const i of callers) eqIn *= equityVsTop(heroIdx, playerRangeShare(state, state.players[i].name, true, Math.max(1, lvl)));
   const others = behind.map(j => {
     const pj = state.players[j];
-    const s = aggressorRangeShare(pj.name, Math.max(1, lvl), true);
+    const s = playerRangeShare(state, pj.name, true, Math.max(1, lvl));
     const extra = Math.max(0, Math.min(totalChips(pj), cap) - (pj.currentBet || 0));
     return { c: s, eqVs: equityVsTop(heroIdx, s), extra };
   });

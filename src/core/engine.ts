@@ -8,9 +8,8 @@ import { equityVsRange } from './equity/range-equity';
 import { evaluateHand, HAND_CATEGORY } from './equity/hand-eval';
 import { villainContinuingRange } from './postflop-strategy';
 import { RFI_RANGES, THREE_BET_RANGES, getHandFrequency } from './ranges/preflop';
-import { getGTOAdvice, DEEP_JAM_CALL, equityVsTopShare, preflopRaiseLevel } from './ranges/gto-advisor';
-import { aggressorRangeShare } from './exploit/preflop-reads';
-import { trustedFoldRate } from './exploit/fold-reads';
+import { getGTOAdvice, DEEP_JAM_CALL, equityVsTopShare, preflopRaiseLevel, playerRangeShare } from './ranges/gto-advisor';
+import { trustedFoldRate, trustedAggressionRate } from './exploit/fold-reads';
 import { evaluateSoundness } from './soundness';
 import { leadBetProbability } from './cbet';
 import { OpponentTracker } from './exploit/tracker';
@@ -46,7 +45,7 @@ function normName(x: string): string {
  */
 interface DecisionMeta {
   /** 'defense' (defense.ts), 'subgame' (solver/subgame.ts) or 'blueprint' (blueprint/engine-bridge.ts). */
-  source?: 'defense' | 'subgame' | 'blueprint' | 'deep-preflop';
+  source?: 'defense' | 'subgame' | 'blueprint' | 'deep-preflop' | 'postflop-reads';
   /** The action that path chose (later layers may change decision.action). */
   action?: ActionType;
   /** Hero equity vs the villain range that path used (with bluffs). */
@@ -226,6 +225,7 @@ export class DecisionEngine {
     }
 
     if (F.FOLD_EQUITY && state.street !== 'preflop') decision = this.foldEquityBet(decision, state, equity);
+    if (F.POSTFLOP_READS && state.street !== 'preflop') decision = this.postflopReadsDefense(decision, state, heroCardIds, boardIds);
 
     // Sanity checks
     decision = this.sanityCheck(decision, state, equity);
@@ -1453,6 +1453,65 @@ export class DecisionEngine {
   }
 
   /**
+   * POSTFLOP_READS: heads-up, facing a postflop bet or raise from a villain with
+   * a trusted read of how often it bets (when it can) or raises (facing a bet).
+   * Its range is taken as the top s of combos by made-hand strength on this
+   * board, s = that rate, halved for every further bet or raise it made on this
+   * street. With hero's equity e against that range and price p:
+   *   - a raise needs e >= 0.6, else it becomes a call (e >= p) or a fold;
+   *   - a call needs e >= p, else fold;
+   *   - a fold becomes a call when e >= p + 0.10.
+   * A passive player who raises hero's bet twice holds the top sliver of its
+   * range, and a player who bets most of its hands bets weak ones too.
+   */
+  private postflopReadsDefense(decision: BotDecision, state: GameState, heroCards: [number, number], board: number[]): BotDecision {
+    const hero = state.players[state.heroIndex];
+    const toCall = Math.max(0, (state.currentBet || 0) - (hero.currentBet || 0));
+    if (toCall <= 0 || board.length < 3) return decision;
+    const live = this.liveVillains(state);
+    if (live.length !== 1) return decision;
+    const v = state.players[live[0]];
+    if (!['fold', 'call', 'raise', 'bet', 'allin'].includes(decision.action)) return decision;
+    const acts = state.actionHistory[state.street] || [];
+    const isAgg = (t: string) => t === 'bet' || t === 'raise' || t === 'allin';
+    const heroAggressive = acts.some(a => isAgg(a.type) && a.playerName === hero.name);
+    const villainAgg = acts.filter(a => isAgg(a.type) && a.playerName === v.name).length;
+    if (villainAgg === 0) return decision;
+    const rate = trustedAggressionRate(v.name, heroAggressive);
+    if (rate === undefined) return decision;
+    const share = Math.min(0.6, Math.max(0.01, rate * Math.pow(0.5, villainAgg - 1)));
+
+    const dead = new Set<number>([...heroCards, ...board]);
+    const combos: { c: [number, number]; s: number }[] = [];
+    for (let a = 0; a < 52; a++) {
+      if (dead.has(a)) continue;
+      for (let b = a + 1; b < 52; b++) {
+        if (dead.has(b)) continue;
+        combos.push({ c: [a, b], s: evaluateHand([a, b, ...board]) });
+      }
+    }
+    combos.sort((x, y) => y.s - x.s);
+    const n = Math.max(1, Math.round(share * combos.length));
+    const cut = combos[n - 1].s;
+    const range = combos.filter(x => x.s >= cut).map(x => x.c);
+    const eq = equityVsRange(heroCards, board, range, 1500).equity;
+    const pot = state.pot || 0;
+    const price = toCall / (pot + toCall);
+    const tag = ` [reads: ${Math.round(eq * 100)}% vs top ${(share * 100).toFixed(1)}%, price ${Math.round(price * 100)}%]`;
+    const mk = (action: ActionType): BotDecision => {
+      this.meta = { source: 'postflop-reads', action, rangeEq: eq };
+      return {
+        action, confidence: eq, reasoning: decision.reasoning + tag + ` ${decision.action}->${action}`,
+        mixedStrategy: action === 'fold' ? { fold: 1, check: 0, call: 0, bets: [] } : { fold: 0, check: 0, call: 1, bets: [] },
+      };
+    };
+    if (decision.action === 'fold') return eq >= price + 0.10 ? mk('call') : decision;
+    if (decision.action === 'call') return eq >= price ? decision : mk('fold');
+    if (eq >= 0.6) return decision;
+    return mk(eq >= price ? 'call' : 'fold');
+  }
+
+  /**
    * DEEP_PREFLOP routing: the 6-max charts stop at the 4-bet (every later raise
    * maps onto the same vs-4bet chart) and their all-in cells are 100bb jams,
    * which the chart path turns into another 2.3x raise when deep. So facing a
@@ -1513,14 +1572,14 @@ export class DecisionEngine {
     acts.forEach((a, k) => {
       if (a.type === 'raise' || a.type === 'allin' || a.type === 'bet') { raiser = a.playerName ?? null; raiserAt = k; }
     });
-    const share = aggressorRangeShare(raiser, level, false);
+    const share = playerRangeShare(state, raiser, false, level);
     let eq = equityVsTopShare(heroCards[0], heroCards[1], share);
     const callers = new Set<string>();
     for (let k = raiserAt + 1; k < acts.length; k++) {
       const a = acts[k];
       if (a.type === 'call' && a.playerName && a.playerName !== hero.name) callers.add(a.playerName);
     }
-    for (const c of callers) eq *= equityVsTopShare(heroCards[0], heroCards[1], Math.min(0.6, 2 * aggressorRangeShare(c, level, false)));
+    for (const c of callers) eq *= equityVsTopShare(heroCards[0], heroCards[1], Math.min(0.6, 2 * playerRangeShare(state, c, false, level)));
 
     const pot = state.pot || 0;
     const price = toCall / (pot + toCall);
@@ -1634,7 +1693,8 @@ export class DecisionEngine {
     // calling is actually +EV vs the continuing range (beats the pot odds). This
     // stops the bot from turning a correct fold into a -EV "too strong to fold"
     // call with a hand that only looks strong vs a random holding.
-    const deepPriced = F.DEEP_PREFLOP && this.meta.source === 'deep-preflop' && !postflop;
+    const deepPriced = (F.DEEP_PREFLOP && this.meta.source === 'deep-preflop' && !postflop) ||
+      (F.POSTFLOP_READS && this.meta.source === 'postflop-reads');
     if (decision.action === 'fold' && !deepPriced && equity >= (multiwayEq ? Math.pow(0.65, activeVillains) : 0.65)) {
       const potOdds = facingBet ? toCall / (state.pot + toCall) : 0;
       // Preflop: only un-fold CHEAP spots. A big preflop call is a stack-off, and

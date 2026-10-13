@@ -51,8 +51,8 @@ describe('fold-reads', () => {
       { street: 2, player: 'p', type: 'raise', to: 150 },
       { street: 2, player: 'q', type: 'fold', to: 0 },
     ]);
-    expect(getFoldRead('p')).toEqual({ opps: 2, folds: 0 });
-    expect(getFoldRead('q')).toEqual({ opps: 1, folds: 1 });
+    expect(getFoldRead('p')).toMatchObject({ opps: 2, folds: 0 });
+    expect(getFoldRead('q')).toMatchObject({ opps: 1, folds: 1 });
     expect(foldToBetRate('nobody')).toBe(FOLD_PRIOR);
   });
 

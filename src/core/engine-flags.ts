@@ -46,6 +46,18 @@
 //                      observed re-raise rate when something feeds
 //                      exploit/preflop-reads.ts (the husky bridge does), else a
 //                      value-heavy population prior.
+//   WAR_READS          With DEEP_PREFLOP: a raiser's range width is its own
+//                      first-raise width (observed open rate, or re-raise rate
+//                      before it raised) times its observed raise-again rate in
+//                      raise wars per extra raise, instead of a fixed 0.6 per
+//                      raise level (exploit/preflop-reads.ts warRangeShare).
+//   POSTFLOP_READS     Heads-up, facing a postflop bet or raise from a villain
+//                      with a trusted read of its bet / raise frequency
+//                      (exploit/fold-reads.ts), hero prices the spot against
+//                      the top share of combos by made strength that frequency
+//                      implies (halved per extra raise on the street): raises
+//                      need 60% equity, calls need the price, and a fold with
+//                      10 points over the price becomes a call.
 //   FOLD_EQUITY        Postflop, when hero would check with no bet to call and
 //                      every live villain has a trusted fold-to-bet read
 //                      (exploit/fold-reads.ts, 15+ bets faced) that makes a
@@ -68,7 +80,9 @@ export type EngineFlagName =
   | 'SUBGAME_SOLVER'
   | 'BLUEPRINT'
   | 'DEEP_PREFLOP'
-  | 'FOLD_EQUITY';
+  | 'FOLD_EQUITY'
+  | 'WAR_READS'
+  | 'POSTFLOP_READS';
 
 export type EngineFlags = Record<EngineFlagName, boolean>;
 
@@ -81,6 +95,8 @@ export const ENGINE_FLAG_NAMES: readonly EngineFlagName[] = [
   'BLUEPRINT',
   'DEEP_PREFLOP',
   'FOLD_EQUITY',
+  'WAR_READS',
+  'POSTFLOP_READS',
 ];
 
 // Defaults for main (2026-10-09, updated 05:15 PDT). Evidence in sim/INTEGRATION.md
@@ -148,6 +164,10 @@ export const DEFAULT_ENGINE_FLAGS: Readonly<EngineFlags> = Object.freeze({
   //     [-132.19, 326.23]. Both inconclusive. It bet in 1,683 hands and won 1,571
   //     of them on the spot.
   FOLD_EQUITY: false,
+  //   WAR_READS OFF (added 2026-10-13, round 2): under test, ~/Downloads/huskybench/PREREG-r2.md.
+  WAR_READS: false,
+  //   POSTFLOP_READS OFF (added 2026-10-13, round 2): needs reads; under test, PREREG-r2.md.
+  POSTFLOP_READS: false,
 });
 export const ENGINE_FLAGS: EngineFlags = { ...DEFAULT_ENGINE_FLAGS };
 

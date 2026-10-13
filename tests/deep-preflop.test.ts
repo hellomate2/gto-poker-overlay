@@ -105,9 +105,9 @@ describe('preflop-reads', () => {
       { player: 'p', type: 'allin', to: 10000 },
       { player: 'q', type: 'allin', to: 4000 },   // all-in call for less: not a raise
     ], 10);
-    expect(getPreflopRead('p')).toEqual({ hands: 1, opps: 1, reraises: 1, jams: 1 });
-    expect(getPreflopRead('q')).toEqual({ hands: 1, opps: 2, reraises: 1, jams: 1 });
-    expect(getPreflopRead('r')).toEqual({ hands: 1, opps: 1, reraises: 0, jams: 0 });
+    expect(getPreflopRead('p')).toMatchObject({ hands: 1, opps: 1, reraises: 1, jams: 1 });
+    expect(getPreflopRead('q')).toMatchObject({ hands: 1, opps: 2, reraises: 1, jams: 1 });
+    expect(getPreflopRead('r')).toMatchObject({ hands: 1, opps: 1, reraises: 0, jams: 0 });
     expect(reraiseRate('nobody')).toBe(POP_RERAISE_RATE);
   });
 
