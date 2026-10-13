@@ -35,6 +35,17 @@
 //                      Multiway tables, stacks outside 50 to 200 BB, missing
 //                      assets and any history the abstract tree cannot follow
 //                      fall back to the normal path.
+//   DEEP_PREFLOP       Deep-stack preflop raise wars and jams priced by pot
+//                      odds against the aggressor's range instead of fixed
+//                      hand lists: facing a deep (>25bb) all-in, hero calls when
+//                      its equity vs the jammer's estimated range (and anyone
+//                      behind) pays the price, sunk chips included; facing a
+//                      3-bet+ outside the charts, hero re-raises, calls or folds
+//                      on equity vs the raiser's range instead of equity vs a
+//                      random hand. Range widths come from the opponent's
+//                      observed re-raise rate when something feeds
+//                      exploit/preflop-reads.ts (the husky bridge does), else a
+//                      value-heavy population prior.
 //
 // Defaults are set from the sim/match.ts measurements recorded in
 // sim/INTEGRATION.md (see the comment on DEFAULT_ENGINE_FLAGS). In Node the environment variable GPO_ENGINE_FLAGS
@@ -48,7 +59,8 @@ export type EngineFlagName =
   | 'MULTIWAY_EQUITY'
   | 'DEFENSE'
   | 'SUBGAME_SOLVER'
-  | 'BLUEPRINT';
+  | 'BLUEPRINT'
+  | 'DEEP_PREFLOP';
 
 export type EngineFlags = Record<EngineFlagName, boolean>;
 
@@ -59,6 +71,7 @@ export const ENGINE_FLAG_NAMES: readonly EngineFlagName[] = [
   'DEFENSE',
   'SUBGAME_SOLVER',
   'BLUEPRINT',
+  'DEEP_PREFLOP',
 ];
 
 // Defaults for main (2026-10-09, updated 05:15 PDT). Evidence in sim/INTEGRATION.md
@@ -110,6 +123,9 @@ export const DEFAULT_ENGINE_FLAGS: Readonly<EngineFlags> = Object.freeze({
   DEFENSE: false,
   SUBGAME_SOLVER: true,
   BLUEPRINT: true,
+  //   DEEP_PREFLOP OFF (added 2026-10-13 on master/sixmax): under test at the Husky
+  //     Hold'em Bench 6-max table, see ~/Downloads/huskybench/PREREG-sixmax1.md.
+  DEEP_PREFLOP: false,
 });
 export const ENGINE_FLAGS: EngineFlags = { ...DEFAULT_ENGINE_FLAGS };
 

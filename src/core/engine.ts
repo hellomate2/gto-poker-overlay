@@ -8,7 +8,8 @@ import { equityVsRange } from './equity/range-equity';
 import { evaluateHand, HAND_CATEGORY } from './equity/hand-eval';
 import { villainContinuingRange } from './postflop-strategy';
 import { RFI_RANGES, THREE_BET_RANGES, getHandFrequency } from './ranges/preflop';
-import { getGTOAdvice, DEEP_JAM_CALL } from './ranges/gto-advisor';
+import { getGTOAdvice, DEEP_JAM_CALL, equityVsTopShare, preflopRaiseLevel } from './ranges/gto-advisor';
+import { aggressorRangeShare } from './exploit/preflop-reads';
 import { evaluateSoundness } from './soundness';
 import { leadBetProbability } from './cbet';
 import { OpponentTracker } from './exploit/tracker';
@@ -44,7 +45,7 @@ function normName(x: string): string {
  */
 interface DecisionMeta {
   /** 'defense' (defense.ts), 'subgame' (solver/subgame.ts) or 'blueprint' (blueprint/engine-bridge.ts). */
-  source?: 'defense' | 'subgame' | 'blueprint';
+  source?: 'defense' | 'subgame' | 'blueprint' | 'deep-preflop';
   /** The action that path chose (later layers may change decision.action). */
   action?: ActionType;
   /** Hero equity vs the villain range that path used (with bluffs). */
@@ -171,7 +172,14 @@ export class DecisionEngine {
       // single action weighted by the equilibrium frequencies so the bot mixes
       // exactly like a solver. Fall back to the heuristic when no chart covers
       // the spot.
-      decision = this.decidePreflopFromGTO(state) ?? this.decidePreflop(state, heroCardIds, equity);
+      decision = (F.DEEP_PREFLOP ? this.deepRaiseWar(state, heroCardIds) : null)
+        ?? this.decidePreflopFromGTO(state) ?? this.decidePreflop(state, heroCardIds, equity);
+      // DEEP_PREFLOP: a deep jam call/fold priced by pot odds (gto-advisor
+      // deepJamCallDecision) already did its own pricing; the soundness gate's
+      // premium-only stack-off rule must not undo it.
+      if (F.DEEP_PREFLOP && decision.reasoning.includes('[odds:') && !this.meta.source) {
+        this.meta = { source: 'deep-preflop', action: decision.action };
+      }
     } else {
       decision = this.decidePostflop(state, heroCardIds, equity);
     }
@@ -1363,6 +1371,11 @@ export class DecisionEngine {
       return this.defaultDecision('fold', `Fold ${position}`);
     }
 
+    if (F.DEEP_PREFLOP) {
+      const deep = this.decidePreflopDeep(state, heroCards);
+      if (deep) return deep;
+    }
+
     // Facing a raise (this is the fallback when no GTO chart covers the spot).
     // Reraises are gated on EQUITY, not a random frequency, so trash like K6o can
     // never 3-bet/4-bet. The raise SIZE relative to the blind tells us whether
@@ -1394,6 +1407,107 @@ export class DecisionEngine {
     }
 
     return this.defaultDecision('fold', `fold vs raise (${(equity * 100).toFixed(0)}% eq < odds)`);
+  }
+
+  /**
+   * DEEP_PREFLOP routing: the 6-max charts stop at the 4-bet (every later raise
+   * maps onto the same vs-4bet chart) and their all-in cells are 100bb jams,
+   * which the chart path turns into another 2.3x raise when deep. So facing a
+   * 5-bet or more, or when the chart's answer is a deep "all-in" re-raise, the
+   * deep path decides instead. A real jam (the bettor is all-in) stays with the
+   * advisor's jam call/fold, which is priced by pot odds under this flag.
+   */
+  private deepRaiseWar(state: GameState, heroCards: [number, number]): BotDecision | null {
+    const hero = state.players[state.heroIndex];
+    if ((state.currentBet || 0) <= (hero.currentBet || 0)) return null;
+    const live = this.liveVillains(state);
+    const facingJam = live.some(i => {
+      const p = state.players[i];
+      return (p.currentBet || 0) >= state.currentBet && (p.stack || 0) <= 0;
+    });
+    if (facingJam) return null;
+    const { level } = preflopRaiseLevel(state);
+    if (level >= 4) return this.decidePreflopDeep(state, heroCards);
+    if (level >= 2) {
+      const advice = getGTOAdvice(state);
+      const jamCell = advice?.actions.some(a => /all[- ]?in/i.test(a.action) && a.frequency > 0);
+      if (jamCell && !/all-in/i.test(advice!.scenario)) return this.decidePreflopDeep(state, heroCards);
+    }
+    return null;
+  }
+
+  /**
+   * DEEP_PREFLOP: facing a 3-bet or more that no chart covers, with more than
+   * 25bb behind. Equity is measured against the last raiser's range (top s of
+   * combos, s from exploit/preflop-reads.ts: the population prior narrows with
+   * every raise, an observed re-raise rate widens it) and against anyone who
+   * called that raise (twice as wide), multiplied as in the jam model.
+   *   - eq >= 0.55: re-raise 2.3x, or jam when that raise would put 40%+ of
+   *     hero's chips in (a raise that big leaves no fold equity worth keeping).
+   *   - calling would commit 40%+ of hero's chips: call iff eq pays the price
+   *     (pot odds, sunk chips included), since the rest goes in on most flops.
+   *   - otherwise call iff eq >= price + 0.10 and eq >= 0.30 (out of position
+   *     deep, equity is not fully realised); else fold.
+   * Returns null outside its scope (no raise yet, a single open, or <= 25bb).
+   */
+  private decidePreflopDeep(state: GameState, heroCards: [number, number]): BotDecision | null {
+    const hero = state.players[state.heroIndex];
+    const bb = state.bigBlind || 1;
+    const heroBet = hero.currentBet || 0;
+    const toCall = Math.max(0, state.currentBet - heroBet);
+    if (toCall <= 0) return null;
+    const acts = state.actionHistory.preflop || [];
+    const { level } = preflopRaiseLevel(state);
+    if (level < 2) return null;
+    const heroTotal = hero.stack + heroBet;
+    const live = this.liveVillains(state);
+    const villTotals = live.map(i => state.players[i].stack + (state.players[i].currentBet || 0));
+    const effBB = Math.min(heroTotal, villTotals.length ? Math.max(...villTotals) : 0) / bb;
+    if (effBB <= 25) return null;
+
+    let raiser: string | null = null;
+    let raiserAt = -1;
+    acts.forEach((a, k) => {
+      if (a.type === 'raise' || a.type === 'allin' || a.type === 'bet') { raiser = a.playerName ?? null; raiserAt = k; }
+    });
+    const share = aggressorRangeShare(raiser, level, false);
+    let eq = equityVsTopShare(heroCards[0], heroCards[1], share);
+    const callers = new Set<string>();
+    for (let k = raiserAt + 1; k < acts.length; k++) {
+      const a = acts[k];
+      if (a.type === 'call' && a.playerName && a.playerName !== hero.name) callers.add(a.playerName);
+    }
+    for (const c of callers) eq *= equityVsTopShare(heroCards[0], heroCards[1], Math.min(0.6, 2 * aggressorRangeShare(c, level, false)));
+
+    const pot = state.pot || 0;
+    const price = toCall / (pot + toCall);
+    const tag = `vs top ${(share * 100).toFixed(1)}%${callers.size ? ` +${callers.size} caller` : ''}`;
+    const mk = (action: ActionType, amount: number | undefined, why: string): BotDecision => {
+      this.meta = { source: 'deep-preflop', action, rangeEq: eq };
+      return {
+        action, amount, confidence: eq,
+        reasoning: `deep ${level + 1}-bet spot: ${why} (${Math.round(eq * 100)}% eq ${tag}, price ${Math.round(price * 100)}%)`,
+        mixedStrategy: action === 'fold' ? { fold: 1, check: 0, call: 0, bets: [] }
+          : action === 'call' ? { fold: 0, check: 0, call: 1, bets: [] }
+          : { fold: 0, check: 0, call: 0, bets: [{ amount: amount ?? Infinity, probability: 1 }] },
+      };
+    };
+
+    if (eq >= 0.55 && hero.stack > toCall) {
+      const to = this.roundToStake(state.currentBet * 2.3, bb);
+      if (to - heroBet >= 0.4 * heroTotal || to >= heroTotal) return mk('allin', heroTotal, 'jam');
+      return mk('raise', to, 're-raise');
+    }
+    const commitAfterCall = (heroBet + toCall) / Math.max(1, heroTotal);
+    if (commitAfterCall >= 0.4 || toCall >= hero.stack) {
+      return eq >= price ? mk('call', undefined, 'committed call') : mk('fold', undefined, 'fold');
+    }
+    if (eq >= price + 0.10 && eq >= 0.30) return mk('call', undefined, 'call');
+    // Implied odds: a pocket pair or suited hand calling at most 5% of the
+    // effective stack (set mining at 20:1 or better behind).
+    const pairOrSuited = (heroCards[0] >> 2) === (heroCards[1] >> 2) || (heroCards[0] & 3) === (heroCards[1] & 3);
+    if (pairOrSuited && toCall * 20 <= effBB * bb - heroBet && eq >= 0.2) return mk('call', undefined, 'implied-odds call');
+    return mk('fold', undefined, 'fold');
   }
 
   // ============================================================
@@ -1477,7 +1591,8 @@ export class DecisionEngine {
     // calling is actually +EV vs the continuing range (beats the pot odds). This
     // stops the bot from turning a correct fold into a -EV "too strong to fold"
     // call with a hand that only looks strong vs a random holding.
-    if (decision.action === 'fold' && equity >= (multiwayEq ? Math.pow(0.65, activeVillains) : 0.65)) {
+    const deepPriced = F.DEEP_PREFLOP && this.meta.source === 'deep-preflop' && !postflop;
+    if (decision.action === 'fold' && !deepPriced && equity >= (multiwayEq ? Math.pow(0.65, activeVillains) : 0.65)) {
       const potOdds = facingBet ? toCall / (state.pot + toCall) : 0;
       // Preflop: only un-fold CHEAP spots. A big preflop call is a stack-off, and
       // equity-vs-RANDOM (99 is ~72% vs random) cannot justify calling a jam vs a
@@ -1509,6 +1624,7 @@ export class DecisionEngine {
     // Inspect every chip-committing action: bad CALLS / deep CALL-OFFS (rules 1-2)
     // AND aggressive STACK-OFFS where the bot bets/jams air (rule 3).
     if (!['call', 'allin', 'bet', 'raise'].includes(decision.action)) return decision;
+    if (F.DEEP_PREFLOP && this.meta.source === 'deep-preflop' && state.street === 'preflop') return decision;
 
     const heroCards: [number, number] = [cardToId(state.heroCards[0]), cardToId(state.heroCards[1])];
     const boardIds = state.communityCards.map(c => cardToId(c));
