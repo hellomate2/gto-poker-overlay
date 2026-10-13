@@ -10,6 +10,7 @@ import { villainContinuingRange } from './postflop-strategy';
 import { RFI_RANGES, THREE_BET_RANGES, getHandFrequency } from './ranges/preflop';
 import { getGTOAdvice, DEEP_JAM_CALL, equityVsTopShare, preflopRaiseLevel } from './ranges/gto-advisor';
 import { aggressorRangeShare } from './exploit/preflop-reads';
+import { trustedFoldRate } from './exploit/fold-reads';
 import { evaluateSoundness } from './soundness';
 import { leadBetProbability } from './cbet';
 import { OpponentTracker } from './exploit/tracker';
@@ -223,6 +224,8 @@ export class DecisionEngine {
         trustExploitRead = villainProfile.type === 'maniac' || villainProfile.type === 'lag';
       }
     }
+
+    if (F.FOLD_EQUITY && state.street !== 'preflop') decision = this.foldEquityBet(decision, state, equity);
 
     // Sanity checks
     decision = this.sanityCheck(decision, state, equity);
@@ -1407,6 +1410,46 @@ export class DecisionEngine {
     }
 
     return this.defaultDecision('fold', `fold vs raise (${(equity * 100).toFixed(0)}% eq < odds)`);
+  }
+
+  /**
+   * FOLD_EQUITY: turn a postflop check (no bet to call) into a 1/3-pot bet when
+   * the live villains' observed fold-to-bet rates make it profitable on fold
+   * equity alone. P(all fold) is the product of their trusted rates; the bet b
+   * into pot P breaks even as a pure bluff at b / (P + b), and the rule wants
+   * 0.10 more than that. Hands with showdown value bet only if winning the pot
+   * now beats checking down: P(all fold) * P - (1 - P(all fold)) * b (every call
+   * assumed to beat hero) >= eq^n * P, with eq hero's equity vs one random hand
+   * and n the number of live villains; strong hands (eq >= 0.7) bet anyway.
+   */
+  private foldEquityBet(decision: BotDecision, state: GameState, equity: number): BotDecision {
+    if (decision.action !== 'check') return decision;
+    const hero = state.players[state.heroIndex];
+    if ((state.currentBet || 0) > (hero.currentBet || 0)) return decision;
+    const live = this.liveVillains(state);
+    if (live.length === 0 || live.some(i => (state.players[i].stack || 0) <= 0)) return decision;
+    let pFold = 1;
+    for (const i of live) {
+      const r = trustedFoldRate(state.players[i].name);
+      if (r === undefined) return decision;
+      pFold *= r;
+    }
+    const bb = state.bigBlind || 1;
+    const pot = state.pot || 0;
+    if (pot <= 0) return decision;
+    const b = Math.max(bb, this.roundToStake(pot / 3, bb));
+    if (b >= hero.stack) return decision;
+    const price = b / (pot + b);
+    if (pFold < price + 0.10) return decision;
+    const eqShowdown = Math.pow(equity, live.length);
+    const betEV = pFold * pot - (1 - pFold) * b;
+    if (equity < 0.7 && betEV < eqShowdown * pot) return decision;
+    this.meta = {};
+    return {
+      action: 'bet', amount: b, confidence: pFold,
+      reasoning: `${decision.reasoning} [fold-equity bet ${b}: P(all fold) ${Math.round(pFold * 100)}% vs price ${Math.round(price * 100)}%]`,
+      mixedStrategy: { fold: 0, check: 0, call: 0, bets: [{ amount: b, probability: 1 }] },
+    };
   }
 
   /**

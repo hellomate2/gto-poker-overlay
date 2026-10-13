@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
 import { recordPreflop } from '../../src/core/exploit/preflop-reads';
+import { recordPostflop } from '../../src/core/exploit/fold-reads';
 import { DecisionEngine } from '../../src/core/engine';
 import { HuskyRequest, toGameState, toReply } from './convert';
 
@@ -45,6 +46,7 @@ function recordHand(handId: number, seats: string[], history: HuskyRequest['hist
   recorded.add(handId);
   lastSeen.delete(handId);
   recordPreflop(seats, history.filter(a => a.street === 0).map(a => ({ player: a.player, type: a.type, to: a.to })), bb);
+  recordPostflop(history.filter(a => a.street > 0).map(a => ({ street: a.street, player: a.player, type: a.type, to: a.to })));
 }
 
 function ingestFinishedHands(current: number): void {

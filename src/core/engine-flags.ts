@@ -46,6 +46,13 @@
 //                      observed re-raise rate when something feeds
 //                      exploit/preflop-reads.ts (the husky bridge does), else a
 //                      value-heavy population prior.
+//   FOLD_EQUITY        Postflop, when hero would check with no bet to call and
+//                      every live villain has a trusted fold-to-bet read
+//                      (exploit/fold-reads.ts, 15+ bets faced) that makes a
+//                      1/3-pot bet profitable on fold equity alone with a margin
+//                      (P(all fold) >= price + 0.10), hero bets 1/3 pot instead,
+//                      unless its hand has more showdown value than the bet
+//                      wins (medium hands against players who do call).
 //
 // Defaults are set from the sim/match.ts measurements recorded in
 // sim/INTEGRATION.md (see the comment on DEFAULT_ENGINE_FLAGS). In Node the environment variable GPO_ENGINE_FLAGS
@@ -60,7 +67,8 @@ export type EngineFlagName =
   | 'DEFENSE'
   | 'SUBGAME_SOLVER'
   | 'BLUEPRINT'
-  | 'DEEP_PREFLOP';
+  | 'DEEP_PREFLOP'
+  | 'FOLD_EQUITY';
 
 export type EngineFlags = Record<EngineFlagName, boolean>;
 
@@ -72,6 +80,7 @@ export const ENGINE_FLAG_NAMES: readonly EngineFlagName[] = [
   'SUBGAME_SOLVER',
   'BLUEPRINT',
   'DEEP_PREFLOP',
+  'FOLD_EQUITY',
 ];
 
 // Defaults for main (2026-10-09, updated 05:15 PDT). Evidence in sim/INTEGRATION.md
@@ -126,6 +135,9 @@ export const DEFAULT_ENGINE_FLAGS: Readonly<EngineFlags> = Object.freeze({
   //   DEEP_PREFLOP OFF (added 2026-10-13 on master/sixmax): under test at the Husky
   //     Hold'em Bench 6-max table, see ~/Downloads/huskybench/PREREG-sixmax1.md.
   DEEP_PREFLOP: false,
+  //   FOLD_EQUITY OFF (added 2026-10-13 on master/sixmax): needs reads, which only
+  //     the husky bridge feeds; under test, see ~/Downloads/huskybench/PREREG-sixmax2.md.
+  FOLD_EQUITY: false,
 });
 export const ENGINE_FLAGS: EngineFlags = { ...DEFAULT_ENGINE_FLAGS };
 
