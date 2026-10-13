@@ -1,0 +1,20 @@
+```
+=== MATCH (field duplicate, 6 seats vs [tag,lag,nit,station,tag], 3000 deals, each engine plays every deal), seed 9001, 100bb, blinds 10/20 ===
+flags: A = +FIX_LIVE_VILLAINS, B = +DEEP_PREFLOP
+A = /Users/rg/Downloads/gpo-wt/master-husky (master/husky-bridge@4885ecc)
+B = /Users/rg/Downloads/gpo-wt/master-sixmax (master/sixmax@abe5100)
+A vs field: +598.78 bb/100 (±202.1)   B vs field: +633.28 bb/100 (±200.4)
+A - B (paired): -34.51 bb/100, 95% CI ±24.57  (sd per deal 6.87 bb)
+  -> B is better (CI excludes 0)
+  fold-to-raise (postflop)   A 7.9% (10/126)          B 7.9% (10/126)          A-B +0.0pp ±6.7
+  fold-to-flop-bet           A 59.9% (381/636)        B 59.7% (381/638)        A-B +0.2pp ±5.4
+  fold-to-turn-barrel        A 46.9% (67/143)         B 46.9% (68/145)         A-B -0.0pp ±11.5
+  fold-to-river-bet          A 47.5% (76/160)         B 46.9% (76/162)         A-B +0.6pp ±10.9
+  turn barrel                A 65.7% (65/99)          B 66.0% (66/100)         A-B -0.3pp ±13.2
+  river barrel               A 65.4% (51/78)          B 64.6% (51/79)          A-B +0.8pp ±14.9
+(1607s wall, 3.7 games/s)
+  agent A: engine: 5667 decisions, 29 illegal
+  agent B: engine: 5652 decisions, 25 illegal
+```
+
+{"mode":"field","deals":3000,"hands":3000,"diff":{"bb100":-34.50500000000006,"ci95":24.57258644829448,"sdPerDealBb":6.8668162724370605},"pressureA":{"foldToRaiseOpp":126,"foldToRaise":10,"foldToFlopBetOpp":636,"foldToFlopBet":381,"foldToTurnBarrelOpp":143,"foldToTurnBarrel":67,"foldToRiverBetOpp":160,"foldToRiverBet":76,"turnBarrelOpp":99,"turnBarrel":65,"riverBarrelOpp":78,"riverBarrel":51},"pressureB":{"foldToRaiseOpp":126,"foldToRaise":10,"foldToFlopBetOpp":638,"foldToFlopBet":381,"foldToTurnBarrelOpp":145,"foldToTurnBarrel":68,"foldToRiverBetOpp":162,"foldToRiverBet":76,"turnBarrelOpp":100,"turnBarrel":66,"riverBarrelOpp":79,"riverBarrel":51},"a":{"bb100":598.7766666666677,"ci95":202.1135277859249},"b":{"bb100":633.2816666666666,"ci95":200.37584193370435}}

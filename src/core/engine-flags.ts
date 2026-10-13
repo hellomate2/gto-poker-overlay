@@ -132,11 +132,21 @@ export const DEFAULT_ENGINE_FLAGS: Readonly<EngineFlags> = Object.freeze({
   DEFENSE: false,
   SUBGAME_SOLVER: true,
   BLUEPRINT: true,
-  //   DEEP_PREFLOP OFF (added 2026-10-13 on master/sixmax): under test at the Husky
-  //     Hold'em Bench 6-max table, see ~/Downloads/huskybench/PREREG-sixmax1.md.
+  //   DEEP_PREFLOP OFF (added 2026-10-13 on master/sixmax; Dev decides). Husky Hold'em
+  //     Bench, pre-registered (~/Downloads/huskybench/PREREG-sixmax1.md), 12 games
+  //     paired with the frozen baseline: -13.12 bb/100, 95% CI [-241.12, 214.87],
+  //     inconclusive. The leak it targets (folding after putting 20%+ of the stack
+  //     in preflop) went from 12 hands and -71,058 chips to 0 on the same seat
+  //     orders. 6-max field harness, 100bb, seed 9001, 3000 deals: A - B
+  //     -34.51 +/- 24.57 bb/100 (candidate better; no regression), in
+  //     sim/results/2026-10-13/field6-s9001-deep-preflop.txt.
   DEEP_PREFLOP: false,
   //   FOLD_EQUITY OFF (added 2026-10-13 on master/sixmax): needs reads, which only
-  //     the husky bridge feeds; under test, see ~/Downloads/huskybench/PREREG-sixmax2.md.
+  //     the husky bridge feeds. Husky bench, pre-registered with DEEP_PREFLOP
+  //     (~/Downloads/huskybench/PREREG-sixmax2.md), 12 games: vs the frozen baseline
+  //     +83.90 bb/100, 95% CI [-144.94, 312.74]; vs DEEP_PREFLOP alone +97.02,
+  //     [-132.19, 326.23]. Both inconclusive. It bet in 1,683 hands and won 1,571
+  //     of them on the spot.
   FOLD_EQUITY: false,
 });
 export const ENGINE_FLAGS: EngineFlags = { ...DEFAULT_ENGINE_FLAGS };
